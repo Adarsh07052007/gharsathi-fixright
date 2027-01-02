@@ -47,7 +47,11 @@ A family should be able to book a real opening, get a qualified technician and p
 
 ### 4. Booking and dispatch
 
-**Adarsh Sir** · Filter slots by trade, area, hours, days off, travel time and existing jobs. Recheck availability inside a database transaction so only one customer gets the last slot. The server must reject gas or electrical assignments without the relevant certification.
+**Adarsh Sir** · Filter slots by trade, area, hours, days off, travel time and existing jobs. The server must reject gas or electrical assignments without the relevant certification.
+
+For every schedule change, start a PostgreSQL `READ COMMITTED` transaction. Use `SELECT ... FOR UPDATE` to lock the technician’s row by company ID and technician ID. If several technicians are involved, lock their rows in ID order.
+
+After acquiring the locks, recheck availability and travel time in a separate query so a waiting request sees any booking that just committed. If the slot is unavailable, roll back and return `409 Conflict`. Otherwise, save the change and commit before confirming it.
 
 ### 5. Application and live updates
 
@@ -67,7 +71,7 @@ A family should be able to book a real opening, get a qualified technician and p
 
 | Scenario | Expected result |
 | --- | --- |
-| Two customers request the last slot | Confirm one booking. Ask the other customer to choose again. |
+| Two customers simultaneously request the same technician’s last slot | Verify exactly one saved booking and one confirmation. Return `409 Conflict` to the other customer and prompt them to choose another slot. |
 | Gas report arrives behind a loose tap | Show the gas job first. If the clock starts at 10:00, assignment at 10:15 and a start at 11:01 mean work began one minute late. |
 | Technician lacks a gas certificate | Reject the assignment on the server. Keep the job visible. |
 | Same file loads twice | Show a row report for both runs with no duplicate records. |
